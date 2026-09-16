@@ -1,0 +1,307 @@
+<?php
+/**
+ * @package unomoon-form
+ * @author websoudan
+ * @license GPL-2.0+
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Unomoon_Form_Contact_Data_List_Controller
+ */
+class Unomoon_Form_Contact_Data_List_Controller extends Unomoon_Form_Controller {
+
+	/**
+	 * @var string
+	 */
+	protected $post_type;
+
+	/**
+	 * Map of the safe column identifier that is registered with WordPress
+	 * to the original (possibly unsafe) meta key it represents.
+	 *
+	 * @var array
+	 */
+	protected $column_keys = array();
+
+	/**
+	 * Constructor.
+	 */
+	public function __construct() {
+		$contact_data_post_types = Unomoon_Form_Contact_Data_Setting::get_form_post_types();
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Screen selector only; validated against the known post types.
+		if ( ! isset( $_GET['post_type'] ) ) {
+			exit;
+		}
+
+		$this->post_type = sanitize_key( wp_unslash( $_GET['post_type'] ) );
+		// phpcs:enable
+		if ( ! in_array( $this->post_type, $contact_data_post_types, true ) ) {
+			exit;
+		}
+
+		if ( ! empty( $_POST ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce is verified in Unomoon_Form_CSV::download().
+			$CSV = new Unomoon_Form_CSV( $this->post_type );
+			$CSV->download();
+		}
+
+		add_action( 'pre_get_posts', array( $this, '_pre_get_posts' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, '_admin_enqueue_scripts' ) );
+		add_action( 'in_admin_footer', array( $this, '_add_csv_download_button' ) );
+		add_filter( 'wp_count_posts', array( $this, '_wp_count_posts' ), 10, 2 );
+
+		add_filter(
+			'manage_' . $this->post_type . '_posts_columns',
+			array( $this, '_add_form_columns_name' )
+		);
+
+		add_action(
+			'manage_' . $this->post_type . '_posts_custom_column',
+			array( $this, '_add_form_columns' ),
+			10,
+			2
+		);
+	}
+
+	/**
+	 * Change if there is a necessity of change in the inquiry data displayed by hook.
+	 *
+	 * @param WP_Query $wp_query WP_Query object.
+	 */
+	public function _pre_get_posts( $wp_query ) {
+		if ( ! $wp_query->is_main_query() ) {
+			return;
+		}
+
+		$post_type   = $wp_query->get( 'post_type' );
+		$post_status = $wp_query->get( 'post_status' );
+
+		$args = apply_filters( 'unomoonform_get_inquiry_data_args-' . $post_type, array() );
+		if ( empty( $args ) || ! is_array( $args ) ) {
+			$args = array();
+		}
+		$args = array_merge(
+			$args,
+			array(
+				'post_type'   => $post_type,
+				'post_status' => $post_status,
+			)
+		);
+
+		foreach ( $args as $key => $value ) {
+			$wp_query->set( $key, $value );
+		}
+	}
+
+	/**
+	 * Enqueue assets.
+	 */
+	public function _admin_enqueue_scripts() {
+		$url = UNOMOON_FORM_PLUGIN_URL;
+		wp_enqueue_style( Unomoon_Form_Config::NAME . '-admin-data-list', $url . '/css/admin-data-list.css', array(), UNOMOON_FORM_VERSION );
+		wp_enqueue_script( Unomoon_Form_Config::NAME . '-admin-data-list', $url . '/js/admin-data-list.js', array( 'jquery' ), UNOMOON_FORM_VERSION, true );
+		// Hide the meta box area on the list screen.
+		wp_add_inline_style( Unomoon_Form_Config::NAME . '-admin-data-list', '#normal-sortables { display: none; }' );
+	}
+
+	/**
+	 * Render csv download button.
+	 */
+	public function _add_csv_download_button() {
+		if ( true !== apply_filters( 'unomoonform_csv_button_' . $this->post_type, true ) ) {
+			return;
+		}
+		global $pagenow;
+		if ( 'edit.php' !== $pagenow ) {
+			return;
+		}
+		$action = isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+		$this->_render(
+			'contact-data-list/csv-button',
+			array(
+				'action' => $action,
+			)
+		);
+	}
+
+	/**
+	 * Edit wp count posts.
+	 *
+	 * @param object $counts An object containing the current post_type's post counts by status.
+	 * @param string $type   Post type.
+	 * @return object
+	 */
+	public function _wp_count_posts( $counts, $type ) {
+		$args = apply_filters( 'unomoonform_get_inquiry_data_args-' . $type, array() );
+		if ( empty( $args ) || ! is_array( $args ) ) {
+			$args = array();
+		}
+
+		$args = array_merge(
+			$args,
+			array(
+				'post_type'      => $type,
+				'posts_per_page' => 1,
+				'post_status'    => 'any',
+			)
+		);
+
+		foreach ( $counts as $key => $count ) {
+			$query        = new WP_Query( array_merge( $args, array( 'post_status' => $key ) ) );
+			$counts->$key = $query->found_posts;
+		}
+
+		return $counts;
+	}
+
+	/**
+	 * Set displayed columns name.
+	 *
+	 * @param array $columns An associative array of column headings.
+	 * @return array
+	 */
+	public function _add_form_columns_name( $columns ) {
+		global $posts;
+
+		unset( $columns['date'] );
+		$columns['post_date']       = __( 'Registed Date', 'unomoon-form' );
+		$columns['admin_mail_to']   = __( 'Admin Email To', 'unomoon-form' );
+		$columns['response_status'] = __( 'Response Status', 'unomoon-form' );
+		$_columns                   = array();
+
+		foreach ( $posts as $post ) {
+			$post_custom_keys = get_post_custom_keys( $post->ID );
+			if ( empty( $post_custom_keys ) || ! is_array( $post_custom_keys ) ) {
+				continue;
+			}
+
+			foreach ( $post_custom_keys as $key ) {
+				if ( preg_match( '/^_/', $key ) ) {
+					continue;
+				}
+
+				if ( Unomoon_Form_Config::TRACKINGNUMBER === $key ) {
+					$_columns[ $key ] = Unomoon_Form_Functions::get_tracking_number_title( $this->post_type );
+					continue;
+				}
+
+				$_columns[ $key ] = esc_html( $key );
+			}
+		}
+
+		ksort( $_columns );
+		$_columns = apply_filters( 'unomoonform_inquiry_data_columns-' . $this->post_type, $_columns );
+
+		// Meta keys can be attacker-influenced (they derive from mail-content tags),
+		// and WordPress prints the column identifier verbatim into the heading id
+		// attribute, the heading/cell class attributes and the Screen Options panel.
+		// Register a safe identifier for each column and keep a map back to the
+		// original meta key so that the value lookup in _add_form_columns() still works.
+		$this->column_keys = array();
+		$safe_columns      = array();
+		foreach ( $_columns as $key => $label ) {
+			$id                       = $this->_get_safe_column_id( $key, $safe_columns );
+			$this->column_keys[ $id ] = $key;
+			$safe_columns[ $id ]      = $label;
+		}
+
+		$columns = array_merge( $columns, $safe_columns );
+		return $columns;
+	}
+
+	/**
+	 * Return a column identifier that is safe to print inside HTML id/class
+	 * attributes. Keys that are already safe slugs (only [a-z0-9_-]) are kept as
+	 * is so that existing Screen Options preferences and third-party columns are
+	 * preserved; unsafe keys are prefixed and stripped, with a numeric suffix to
+	 * keep distinct keys from colliding.
+	 *
+	 * @param string $key  The original meta key.
+	 * @param array  $used Already assigned identifiers (identifier => label).
+	 * @return string
+	 */
+	protected function _get_safe_column_id( $key, array $used ) {
+		$key = (string) $key;
+
+		// Identifiers this controller registers separately; a dynamic column
+		// must never reuse one of them.
+		$reserved = array( 'cb', 'title', 'date', 'post_date', 'admin_mail_to', 'response_status' );
+
+		// Keep keys that only contain characters safe inside HTML id/class
+		// attributes (WordPress prints them verbatim) so that existing Screen
+		// Options preferences, third-party columns and any CSS keyed on the id
+		// are preserved. Uppercase is safe in attributes, so it is kept too.
+		if ( preg_match( '/\A[A-Za-z0-9_-]+\z/', $key )
+			&& ! in_array( $key, $reserved, true )
+			&& ! isset( $used[ $key ] ) ) {
+			return $key;
+		}
+
+		$base = 'unomoonform-' . sanitize_key( $key );
+		if ( 'unomoonform-' === $base ) {
+			$base = 'unomoonform-col';
+		}
+		$id = $base;
+		$n  = 2;
+		while ( isset( $used[ $id ] ) || in_array( $id, $reserved, true ) ) {
+			$id = $base . '-' . $n;
+			$n++;
+		}
+		return $id;
+	}
+
+	/**
+	 * Render each columns.
+	 *
+	 * @param string $column An associative array of column headings.
+	 * @param int    $post_id Post ID.
+	 */
+	public function _add_form_columns( $column, $post_id ) {
+		// Translate the safe identifier registered in _add_form_columns_name()
+		// back to the original meta key for value lookup.
+		if ( isset( $this->column_keys[ $column ] ) ) {
+			$column = $this->column_keys[ $column ];
+		}
+
+		$post                 = get_post( $post_id );
+		$post_custom_keys     = get_post_custom_keys( $post_id );
+		$contact_data_setting = new Unomoon_Form_Contact_Data_Setting( $post_id );
+
+		if ( 'post_date' === $column ) {
+			$value = esc_html( $post->post_date );
+		} elseif ( 'response_status' === $column ) {
+			$response_statuses = $contact_data_setting->get_response_statuses();
+			$response_status   = $contact_data_setting->get( 'response_status' );
+			$value             = isset( $response_statuses[ $response_status ] )
+				? esc_html( $response_statuses[ $response_status ] )
+				: '';
+		} elseif ( 'admin_mail_to' === $column ) {
+			$value = esc_html( $contact_data_setting->get( 'admin_mail_to' ) );
+		} elseif ( is_array( $post_custom_keys ) && in_array( $column, $post_custom_keys, true ) ) {
+			$post_meta = get_post_meta( $post_id, $column, true );
+			if ( $contact_data_setting->is_upload_file_key( $column ) ) {
+				// 過去バージョンでの不具合でメタデータが空になっていることがあるのでその場合は代替処理
+				if ( '' === $post_meta ) {
+					$post_meta = Unomoon_Form_Functions::get_multimedia_id__fallback( $post, $column );
+				}
+				$value = Unomoon_Form_Functions::get_multimedia_data( $post_meta );
+			} elseif ( '' === $post_meta || null === $post_meta || false === $post_meta ) {
+				$value = '&nbsp;';
+			} else {
+				$value = esc_html( $post_meta );
+			}
+		} else {
+			$value = '&nbsp;';
+		}
+
+		$this->_render(
+			'contact-data-list/column',
+			array(
+				'column' => $value,
+			)
+		);
+	}
+}

@@ -1,0 +1,40 @@
+<?php
+/**
+ * @package unomoon-form
+ * @author websoudan
+ * @license GPL-2.0+
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+?>
+
+<span class="unomoonform-tel-field">
+	<input type="text"
+		name="<?php echo esc_attr( $fields[0]['name'] ); ?>"
+		<?php Unomoon_Form_Functions::input_attribute( 'class', $fields[0]['class'] ); ?>
+		<?php Unomoon_Form_Functions::input_attribute( 'size', $fields[0]['size'] ); ?>
+		<?php Unomoon_Form_Functions::input_attribute( 'maxlength', $fields[0]['maxlength'] ); ?>
+		<?php Unomoon_Form_Functions::input_attribute( 'value', $fields[0]['value'] ); ?>
+		<?php Unomoon_Form_Functions::input_attribute( 'data-conv-half-alphanumeric', $fields[0]['conv-half-alphanumeric'] ); ?>
+	/>
+	<?php echo esc_html( $separator ); ?>
+	<input type="text"
+		name="<?php echo esc_attr( $fields[1]['name'] ); ?>"
+		<?php Unomoon_Form_Functions::input_attribute( 'class', $fields[1]['class'] ); ?>
+		<?php Unomoon_Form_Functions::input_attribute( 'size', $fields[1]['size'] ); ?>
+		<?php Unomoon_Form_Functions::input_attribute( 'maxlength', $fields[1]['maxlength'] ); ?>
+		<?php Unomoon_Form_Functions::input_attribute( 'value', $fields[1]['value'] ); ?>
+		<?php Unomoon_Form_Functions::input_attribute( 'data-conv-half-alphanumeric', $fields[1]['conv-half-alphanumeric'] ); ?>
+	/>
+	<?php echo esc_html( $separator ); ?>
+	<input type="text"
+		name="<?php echo esc_attr( $fields[2]['name'] ); ?>"
+		<?php Unomoon_Form_Functions::input_attribute( 'class', $fields[2]['class'] ); ?>
+		<?php Unomoon_Form_Functions::input_attribute( 'size', $fields[2]['size'] ); ?>
+		<?php Unomoon_Form_Functions::input_attribute( 'maxlength', $fields[2]['maxlength'] ); ?>
+		<?php Unomoon_Form_Functions::input_attribute( 'value', $fields[2]['value'] ); ?>
+		<?php Unomoon_Form_Functions::input_attribute( 'data-conv-half-alphanumeric', $fields[2]['conv-half-alphanumeric'] ); ?>
+	/>
+</span>
